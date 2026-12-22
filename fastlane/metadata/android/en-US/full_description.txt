@@ -1,0 +1,11 @@
+<p><b>AIMusicBattle Radio</b> is a minimal online-only radio player for <a href="https://aimusicbattle.top/">aimusicbattle.top</a>.</p>
+<p>Features:</p>
+<ul>
+<li>Plays the "Most listened" playlist (top 100 tracks) in order, with automatic next track.</li>
+<li>Play/pause, previous/next, seek, and highlighted current track.</li>
+<li>Background playback with a media notification and lock-screen controls.</li>
+<li>Cover art and track/artist info from the site API.</li>
+<li>Dark theme matching aimusicbattle.top, no ads, no analytics, no account required.</li>
+</ul>
+<p>Requires Android 9 (API 28) or newer and an internet connection. Audio and artwork are streamed from aimusicbattle.top; all rights to the music belong to their respective owners.</p>
+<p>License: MIT (app source code)</p>
