@@ -14,3 +14,7 @@ Minimal online-only Android 9+ radio player for [aimusicbattle.top](https://aimu
 export ANDROID_HOME=/path/to/android-sdk
 ./gradlew assembleRelease
 ```
+
+## Download
+
+Signed release APK: https://aimusicbattle.top/apps/AIMusicBattleRadio-release.apk
