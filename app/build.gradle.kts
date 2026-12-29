@@ -23,8 +23,8 @@ android {
         applicationId = "top.aimusicbattle.radio"
         minSdk = 28
         targetSdk = 34
-        versionCode = 3
-        versionName = "1.2"
+        versionCode = 4
+        versionName = "1.3"
     }
 
     val releaseStoreFile = signingProperty("RELEASE_STORE_FILE")
@@ -35,6 +35,10 @@ android {
                 storePassword = signingProperty("RELEASE_STORE_PASSWORD")
                 keyAlias = signingProperty("RELEASE_KEY_ALIAS")
                 keyPassword = signingProperty("RELEASE_KEY_PASSWORD")
+                // Sign with both JAR (v1) and APK Signature Scheme v2 so every
+                // installer/package parser accepts the APK.
+                enableV1Signing = true
+                enableV2Signing = true
             }
         }
     }

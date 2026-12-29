@@ -1,6 +1,7 @@
 package top.aimusicbattle.radio
 
 import android.content.ComponentName
+import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -13,6 +14,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -67,7 +69,7 @@ class MainActivity : ComponentActivity() {
                 onSurface = Color(0xFFF3F4F6)
             )) {
                 Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFF0B0D12)) {
-                    RadioApp(viewModel = viewModel, controller = controller)
+                    RadioApp(viewModel = viewModel, controller = controller, onExit = { exitApp() })
                 }
             }
         }
@@ -92,15 +94,21 @@ class MainActivity : ComponentActivity() {
         controller = null
         super.onStop()
     }
+
+    /** Stops playback, removes the notification and closes the app's task. */
+    private fun exitApp() {
+        startService(Intent(this, PlaybackService::class.java).setAction(PlaybackService.ACTION_EXIT))
+        finishAndRemoveTask()
+    }
 }
 
 @Composable
-fun RadioApp(viewModel: RadioViewModel, controller: MediaController?) {
+fun RadioApp(viewModel: RadioViewModel, controller: MediaController?, onExit: () -> Unit) {
     val state by viewModel.state.collectAsState()
     when (val s = state) {
         is UiState.Loading -> LoadingScreen()
         is UiState.Error -> ErrorScreen(message = s.message, onRetry = { viewModel.load() })
-        is UiState.Ready -> PlayerScreen(songs = s.songs, controller = controller)
+        is UiState.Ready -> PlayerScreen(songs = s.songs, controller = controller, onExit = onExit)
     }
 }
 
@@ -131,12 +139,13 @@ fun ErrorScreen(message: String, onRetry: () -> Unit) {
 }
 
 @Composable
-fun PlayerScreen(songs: List<Song>, controller: MediaController?) {
+fun PlayerScreen(songs: List<Song>, controller: MediaController?, onExit: () -> Unit) {
     var isPlaying by remember { mutableStateOf(false) }
     var playWhenReady by remember { mutableStateOf(false) }
     var playbackState by remember { mutableIntStateOf(Player.STATE_IDLE) }
     var currentId by remember { mutableStateOf<String?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var showExitDialog by remember { mutableStateOf(false) }
 
     DisposableEffect(controller, songs) {
         if (controller == null) return@DisposableEffect onDispose {}
@@ -189,19 +198,38 @@ fun PlayerScreen(songs: List<Song>, controller: MediaController?) {
             .navigationBarsPadding()
             .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
-        Text(
-            text = "AI MUSIC BATTLE",
-            color = Color(0xFFD946EF),
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 2.sp
-        )
-        Text(
-            text = "Radio",
-            color = Color.White,
-            fontSize = 28.sp,
-            fontWeight = FontWeight.ExtraBold
-        )
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "AI MUSIC BATTLE",
+                    color = Color(0xFFD946EF),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 2.sp
+                )
+                Text(
+                    text = "Radio",
+                    color = Color.White,
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            }
+            TextButton(onClick = { showExitDialog = true }) {
+                Icon(
+                    Icons.AutoMirrored.Filled.ExitToApp,
+                    contentDescription = null,
+                    tint = Color(0xFFB8C0CC),
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    text = "Exit",
+                    color = Color(0xFFB8C0CC),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
         Text(
             text = "All songs • ranked by plays • ${songs.size} tracks",
             color = Color(0xFFB8C0CC),
@@ -381,6 +409,28 @@ fun PlayerScreen(songs: List<Song>, controller: MediaController?) {
             }
             item { Spacer(Modifier.height(8.dp)) }
         }
+    }
+
+    if (showExitDialog) {
+        AlertDialog(
+            onDismissRequest = { showExitDialog = false },
+            containerColor = Color(0xFF171B24),
+            title = { Text("Exit radio?", color = Color.White, fontWeight = FontWeight.Bold) },
+            text = { Text("Playback will stop and the media notification will be removed.", color = Color(0xFFB8C0CC)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    showExitDialog = false
+                    onExit()
+                }) {
+                    Text("Exit", color = Color(0xFFD946EF), fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showExitDialog = false }) {
+                    Text("Cancel", color = Color(0xFFB8C0CC))
+                }
+            }
+        )
     }
 }
 

@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.3 — 2026-12-30
+
+### Added
+- **Exit button** in the player header with a confirmation dialog: stops playback, clears the queue, stops `PlaybackService` via a new `ACTION_EXIT` intent, removes the media notification and closes the app task with `finishAndRemoveTask()`.
+- Release APKs are now signed with both **JAR v1** and **APK Signature Scheme v2** signatures for maximum installer/package-parser compatibility (previously v2 only).
+
+### Changed
+- Screenshots, feature graphic, README, fastlane metadata (EN/BG) updated with the Exit button.
+- Version bumped to `versionCode 4` / `versionName 1.3`.
+
 ## v1.2 — 2026-12-30
 
 ### Added

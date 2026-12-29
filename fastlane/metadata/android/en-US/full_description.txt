@@ -6,6 +6,7 @@
 <li>Play/pause with a buffering indicator, previous/next (previous restarts the current track when past 3 seconds), seek bar, and tap any track to play it.</li>
 <li>Broken or unavailable tracks are skipped automatically; network problems show a clear message with a retry option instead of failing silently.</li>
 <li>Background playback with a media notification, lock-screen and headset controls. Pauses when headphones are unplugged or another app takes audio focus.</li>
+<li>Exit button in the header: stops playback, removes the notification and closes the app cleanly.</li>
 <li>Cover art, titles, artists and play counts loaded from the site API.</li>
 <li>Dark Material 3 theme matching aimusicbattle.top. No ads, no analytics, no trackers, no Google Play Services, no account required.</li>
 <li>Small download (~3.9 MB), optimized release build, Android 9 (API 28) or newer.</li>

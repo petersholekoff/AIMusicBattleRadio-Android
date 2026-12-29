@@ -1,0 +1,5 @@
+v1.3
+- New Exit button in the header with confirmation: stops playback, removes the media notification and closes the app cleanly.
+- Play all songs ranked by plays and report plays to the platform (from v1.2).
+- Release signed with both JAR v1 and APK Signature Scheme v2 for maximum installer compatibility.
+- 27 JVM unit tests, CI and automated signed releases.

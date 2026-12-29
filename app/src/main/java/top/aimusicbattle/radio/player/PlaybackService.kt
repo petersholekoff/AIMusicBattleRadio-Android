@@ -85,6 +85,18 @@ class PlaybackService : MediaSessionService() {
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
 
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_EXIT) {
+            mediaSession?.player?.run {
+                stop()
+                clearMediaItems()
+            }
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        return super.onStartCommand(intent, flags, startId)
+    }
+
     override fun onTaskRemoved(rootIntent: Intent?) {
         val player = mediaSession?.player
         if (player == null || !player.playWhenReady || player.mediaItemCount == 0 ||
@@ -104,7 +116,9 @@ class PlaybackService : MediaSessionService() {
         super.onDestroy()
     }
 
-    private companion object {
-        const val TAG = "PlaybackService"
+    companion object {
+        /** Sent by MainActivity when the user taps Exit in the app. */
+        const val ACTION_EXIT = "top.aimusicbattle.radio.action.EXIT"
+        private const val TAG = "PlaybackService"
     }
 }

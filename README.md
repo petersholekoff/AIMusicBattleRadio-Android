@@ -25,6 +25,7 @@ Kotlin + Jetpack Compose + Media3/ExoPlayer. No ads, no trackers, no Google Play
 - Play/pause with a buffering indicator, previous/next, seek bar, and highlighted current track.
   The previous button restarts the current track when past 3 seconds, otherwise goes to the previous one.
 - Tap any track in the playlist to start it immediately.
+- **Exit button** in the header (with confirmation) stops playback, removes the media notification and closes the app task cleanly.
 - **Plays count on the platform:** every time a track starts playing, the app posts to `POST /api/songs/{id}/play` with a persistent anonymous visitor cookie, so radio listening updates the site's play counter and ranking just like web plays (the server still dedupes repeat plays from the same visitor within 10 minutes).
 - Broken or unsupported tracks are skipped automatically; network problems show a friendly message with a dismiss option instead of failing silently.
 - Background playback with a Media3 `MediaSession` notification, lock-screen and headset controls. Pauses when headphones are unplugged or another app takes audio focus.
@@ -81,7 +82,7 @@ RELEASE_KEY_ALIAS=radioKey
 RELEASE_KEY_PASSWORD=...
 ```
 
-The keystore and passwords are never committed. Pushing a `v*` tag runs
+Release builds carry both JAR v1 and APK Signature Scheme v2 signatures. The keystore and passwords are never committed. Pushing a `v*` tag runs
 [`.github/workflows/release.yml`](.github/workflows/release.yml), which builds the signed APK with repository secrets
 (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`), verifies the
 signature and attaches `AIMusicBattleRadio-release.apk` plus its `.sha256` file to the GitHub release.
