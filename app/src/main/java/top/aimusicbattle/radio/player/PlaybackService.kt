@@ -32,14 +32,11 @@ class PlaybackService : MediaSessionService() {
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
 
-        // One broken track shouldn't stop the radio.
+        // One broken track shouldn't stop the radio. Network errors are left alone
+        // so ExoPlayer can retry and the app can show a meaningful message.
         player.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
-                val brokenTrack = error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS ||
-                    error.errorCode == PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND ||
-                    error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED ||
-                    error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED
-                if (brokenTrack && player.hasNextMediaItem()) {
+                if (isTrackSpecificPlaybackError(error.errorCode) && player.hasNextMediaItem()) {
                     player.seekToNextMediaItem()
                     player.prepare()
                 }

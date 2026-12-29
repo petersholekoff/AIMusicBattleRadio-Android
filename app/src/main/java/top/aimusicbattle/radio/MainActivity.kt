@@ -26,6 +26,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -33,6 +35,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -41,8 +44,11 @@ import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.delay
 import top.aimusicbattle.radio.data.Song
 import top.aimusicbattle.radio.player.PlaybackService
+import top.aimusicbattle.radio.player.friendlyPlaybackError
 import top.aimusicbattle.radio.ui.RadioViewModel
 import top.aimusicbattle.radio.ui.UiState
+import top.aimusicbattle.radio.util.formatMs
+import top.aimusicbattle.radio.util.formatPlayCount
 
 class MainActivity : ComponentActivity() {
     private var controllerFuture: ListenableFuture<MediaController>? = null
@@ -127,7 +133,10 @@ fun ErrorScreen(message: String, onRetry: () -> Unit) {
 @Composable
 fun PlayerScreen(songs: List<Song>, controller: MediaController?) {
     var isPlaying by remember { mutableStateOf(false) }
+    var playWhenReady by remember { mutableStateOf(false) }
+    var playbackState by remember { mutableIntStateOf(Player.STATE_IDLE) }
     var currentId by remember { mutableStateOf<String?>(null) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
 
     DisposableEffect(controller, songs) {
         if (controller == null) return@DisposableEffect onDispose {}
@@ -141,17 +150,36 @@ fun PlayerScreen(songs: List<Song>, controller: MediaController?) {
 
         fun sync() {
             isPlaying = controller.isPlaying
+            playWhenReady = controller.playWhenReady
+            playbackState = controller.playbackState
             currentId = controller.currentMediaItem?.mediaId
+            // Clear a stale error once playback is actually ready again.
+            if (controller.playbackState == Player.STATE_READY) {
+                errorMessage = null
+            }
         }
         val listener = object : Player.Listener {
             override fun onEvents(player: Player, events: Player.Events) = sync()
+
+            override fun onPlayerError(error: PlaybackException) {
+                // The service skips broken tracks by moving to the next item first,
+                // so an error that leaves the player idle is the one worth showing.
+                if (controller.playbackState == Player.STATE_IDLE) {
+                    errorMessage = friendlyPlaybackError(error.errorCode)
+                }
+            }
         }
         controller.addListener(listener)
+        controller.playerError?.takeIf { controller.playbackState == Player.STATE_IDLE }?.let {
+            errorMessage = friendlyPlaybackError(it.errorCode)
+        }
         sync()
         onDispose { controller.removeListener(listener) }
     }
 
     val current = remember(songs, currentId) { songs.find { it.id == currentId } }
+    val showPause = playWhenReady && playbackState != Player.STATE_ENDED && playbackState != Player.STATE_IDLE
+    val buffering = showPause && playbackState == Player.STATE_BUFFERING
 
     Column(
         modifier = Modifier
@@ -181,6 +209,29 @@ fun PlayerScreen(songs: List<Song>, controller: MediaController?) {
             modifier = Modifier.padding(bottom = 12.dp)
         )
 
+        if (errorMessage != null) {
+            Surface(
+                color = Color(0xFF3B1622),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = errorMessage.orEmpty(),
+                        color = Color(0xFFFCA5A5),
+                        fontSize = 12.sp,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = { errorMessage = null }) {
+                        Text("Dismiss", color = Color(0xFFFCA5A5), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+
         // Now playing card
         Card(
             colors = CardDefaults.cardColors(containerColor = Color(0xFF171B24)),
@@ -191,7 +242,7 @@ fun PlayerScreen(songs: List<Song>, controller: MediaController?) {
                 if (current != null) {
                     AsyncImage(
                         model = current.coverUrl,
-                        contentDescription = current.title,
+                        contentDescription = current.displayTitle,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .size(160.dp)
@@ -199,7 +250,7 @@ fun PlayerScreen(songs: List<Song>, controller: MediaController?) {
                             .background(Color(0xFF222836))
                     )
                     Spacer(Modifier.height(8.dp))
-                    Text(current.title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(current.displayTitle, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(current.artist, color = Color(0xFFD0A3F7), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 } else {
                     Box(Modifier.size(160.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xFF222836)), contentAlignment = Alignment.Center) {
@@ -211,32 +262,60 @@ fun PlayerScreen(songs: List<Song>, controller: MediaController?) {
 
                 PlaybackProgress(controller, isPlaying)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    IconButton(onClick = { controller?.run { seekToPreviousMediaItem(); prepare() } }) {
+                    IconButton(
+                        onClick = {
+                            val c = controller ?: return@IconButton
+                            // Restart the current track when past 3 s, otherwise go to the previous one.
+                            c.seekToPrevious()
+                            if (c.playbackState == Player.STATE_IDLE) c.prepare()
+                        },
+                        enabled = controller != null
+                    ) {
                         Icon(Icons.Default.SkipPrevious, contentDescription = "Previous", tint = Color.White, modifier = Modifier.size(30.dp))
                     }
                     FilledIconButton(
                         onClick = {
                             val c = controller ?: return@FilledIconButton
-                            if (c.isPlaying) {
+                            if (showPause) {
                                 c.pause()
                             } else {
                                 // play() alone does nothing after an error or at the end of the list.
-                                if (c.playbackState == Player.STATE_IDLE) c.prepare()
                                 if (c.playbackState == Player.STATE_ENDED) c.seekToDefaultPosition(0)
+                                if (c.playbackState == Player.STATE_IDLE) c.prepare()
                                 c.play()
                             }
                         },
-                        colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color(0xFFD946EF)),
-                        modifier = Modifier.size(56.dp)
+                        enabled = controller != null,
+                        colors = IconButtonDefaults.filledIconButtonColors(
+                            containerColor = Color(0xFFD946EF),
+                            disabledContainerColor = Color(0xFF4A2A55)
+                        ),
+                        modifier = Modifier
+                            .size(56.dp)
+                            .semantics { contentDescription = if (showPause) "Pause" else "Play" }
                     ) {
-                        Icon(
-                            if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            contentDescription = "Play/Pause",
-                            tint = Color.White,
-                            modifier = Modifier.size(32.dp)
-                        )
+                        when {
+                            buffering -> CircularProgressIndicator(
+                                color = Color.White,
+                                strokeWidth = 3.dp,
+                                modifier = Modifier.size(28.dp)
+                            )
+                            else -> Icon(
+                                if (showPause) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(32.dp)
+                            )
+                        }
                     }
-                    IconButton(onClick = { controller?.run { seekToNextMediaItem(); prepare() } }) {
+                    IconButton(
+                        onClick = {
+                            val c = controller ?: return@IconButton
+                            c.seekToNextMediaItem()
+                            if (c.playbackState == Player.STATE_IDLE) c.prepare()
+                        },
+                        enabled = controller != null
+                    ) {
                         Icon(Icons.Default.SkipNext, contentDescription = "Next", tint = Color.White, modifier = Modifier.size(30.dp))
                     }
                 }
@@ -247,14 +326,14 @@ fun PlayerScreen(songs: List<Song>, controller: MediaController?) {
         Text("Playlist", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
         Spacer(Modifier.height(6.dp))
         LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            itemsIndexed(songs, key = { _, s -> s.id }) { index, song ->
+            itemsIndexed(songs, key = { _, s -> s.id.orEmpty() }) { index, song ->
                 val active = song.id == currentId
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
                         .background(if (active) Color(0xFF2A1B3D) else Color(0xFF141821))
-                        .clickable {
+                        .clickable(enabled = controller != null) {
                             val c = controller ?: return@clickable
                             // The service may still hold an older playlist than the one shown.
                             if (index < c.mediaItemCount && c.getMediaItemAt(index).mediaId == song.id) {
@@ -282,11 +361,21 @@ fun PlayerScreen(songs: List<Song>, controller: MediaController?) {
                     )
                     Spacer(Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(song.title, color = if (active) Color(0xFFF0D9FF) else Color.White, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(song.displayTitle, color = if (active) Color(0xFFF0D9FF) else Color.White, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(song.artist, color = Color(0xFF9CA3AF), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    if (active && isPlaying) {
-                        Text("PLAYING", color = Color(0xFFD946EF), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    when {
+                        active && isPlaying -> Text(
+                            "PLAYING",
+                            color = Color(0xFFD946EF),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        song.playCount > 0 -> Text(
+                            "${formatPlayCount(song.playCount)} plays",
+                            color = Color(0xFF6B7280),
+                            fontSize = 10.sp
+                        )
                     }
                 }
             }
@@ -298,8 +387,8 @@ fun PlayerScreen(songs: List<Song>, controller: MediaController?) {
 /** Kept separate so the position ticks don't recompose the whole screen. */
 @Composable
 private fun PlaybackProgress(controller: MediaController?, isPlaying: Boolean) {
-    var position by remember { mutableStateOf(0L) }
-    var duration by remember { mutableStateOf(0L) }
+    var position by remember { mutableLongStateOf(0L) }
+    var duration by remember { mutableLongStateOf(0L) }
     var dragPosition by remember { mutableStateOf<Float?>(null) }
 
     fun update() {
@@ -347,20 +436,13 @@ private fun PlaybackProgress(controller: MediaController?, isPlaying: Boolean) {
 
 private fun Song.toMediaItem(): MediaItem =
     MediaItem.Builder()
-        .setMediaId(id)
+        .setMediaId(id.orEmpty())
         .setUri(audioUrl)
         .setMediaMetadata(
             MediaMetadata.Builder()
-                .setTitle(title)
+                .setTitle(displayTitle)
                 .setArtist(artist)
                 .setArtworkUri(Uri.parse(coverUrl))
                 .build()
         )
         .build()
-
-fun formatMs(ms: Long): String {
-    val total = (ms / 1000).coerceAtLeast(0)
-    val m = total / 60
-    val s = total % 60
-    return "%d:%02d".format(m, s)
-}
