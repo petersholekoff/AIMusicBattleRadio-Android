@@ -1,0 +1,8 @@
+v1.1
+- Play/pause button now shows a buffering indicator and pauses correctly while buffering.
+- Previous button restarts the current track when past 3 seconds, otherwise goes to the previous track.
+- Broken or unsupported tracks are skipped automatically; network errors show a clear message with retry/dismiss.
+- Tapping Retry no longer starts duplicate requests; technical errors are replaced with friendly messages.
+- Robust parsing of missing or partial API data, null-safe song fields.
+- Playlist rows now show play counts; app name and themed (monochrome) launcher icon updated.
+- Added 15 JVM unit tests, lint checks, and CI + signed release GitHub Actions workflows.
