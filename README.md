@@ -32,7 +32,7 @@ Kotlin + Jetpack Compose + Media3/ExoPlayer. No ads, no trackers, no Google Play
 - Cover art, titles, artists and play counts loaded from the site API (Retrofit + Gson + Coil).
 - Dark Material 3 theme matching aimusicbattle.top; monochrome (themed) launcher icon.
 - Null-safe API parsing: missing or partial fields never crash the app.
-- Small signed release APK (~3.9 MB) with R8 minification and resource shrinking.
+- Small signed release APK (~4.0 MB) with R8 minification and resource shrinking.
 - 27 JVM unit tests, Android lint checks, CI and automated signed releases via GitHub Actions.
 
 ## Download
