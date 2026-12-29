@@ -1,6 +1,7 @@
 package top.aimusicbattle.radio
 
 import android.content.ComponentName
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -29,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
@@ -36,15 +38,15 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import coil.compose.AsyncImage
 import com.google.common.util.concurrent.ListenableFuture
-import com.google.common.util.concurrent.MoreExecutors
 import kotlinx.coroutines.delay
+import top.aimusicbattle.radio.data.Song
 import top.aimusicbattle.radio.player.PlaybackService
 import top.aimusicbattle.radio.ui.RadioViewModel
 import top.aimusicbattle.radio.ui.UiState
 
 class MainActivity : ComponentActivity() {
     private var controllerFuture: ListenableFuture<MediaController>? = null
-    private var controller: MediaController? = null
+    private var controller by mutableStateOf<MediaController?>(null)
     private val viewModel: RadioViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -59,7 +61,7 @@ class MainActivity : ComponentActivity() {
                 onSurface = Color(0xFFF3F4F6)
             )) {
                 Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFF0B0D12)) {
-                    RadioApp(viewModel = viewModel, controllerProvider = { controller })
+                    RadioApp(viewModel = viewModel, controller = controller)
                 }
             }
         }
@@ -71,8 +73,11 @@ class MainActivity : ComponentActivity() {
         val future = MediaController.Builder(this, token).buildAsync()
         controllerFuture = future
         future.addListener({
-            controller = future.get()
-        }, MoreExecutors.directExecutor())
+            // Ignore a future that was released by onStop, or a failed connection.
+            if (controllerFuture === future && !future.isCancelled) {
+                controller = runCatching { future.get() }.getOrNull()
+            }
+        }, ContextCompat.getMainExecutor(this))
     }
 
     override fun onStop() {
@@ -84,12 +89,12 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun RadioApp(viewModel: RadioViewModel, controllerProvider: () -> MediaController?) {
+fun RadioApp(viewModel: RadioViewModel, controller: MediaController?) {
     val state by viewModel.state.collectAsState()
     when (val s = state) {
         is UiState.Loading -> LoadingScreen()
         is UiState.Error -> ErrorScreen(message = s.message, onRetry = { viewModel.load() })
-        is UiState.Ready -> PlayerScreen(songs = s.songs, controllerProvider = controllerProvider)
+        is UiState.Ready -> PlayerScreen(songs = s.songs, controller = controller)
     }
 }
 
@@ -120,55 +125,33 @@ fun ErrorScreen(message: String, onRetry: () -> Unit) {
 }
 
 @Composable
-fun PlayerScreen(songs: List<top.aimusicbattle.radio.data.Song>, controllerProvider: () -> MediaController?) {
+fun PlayerScreen(songs: List<Song>, controller: MediaController?) {
     var isPlaying by remember { mutableStateOf(false) }
-    var currentIndex by remember { mutableStateOf(0) }
-    var position by remember { mutableStateOf(0L) }
-    var duration by remember { mutableStateOf(0L) }
-    var loadedForController by remember { mutableStateOf<MediaController?>(null) }
+    var currentId by remember { mutableStateOf<String?>(null) }
 
-    fun sync(c: MediaController?) {
-        if (c == null) return
-        isPlaying = c.isPlaying
-        currentIndex = if (c.currentMediaItemIndex >= 0) c.currentMediaItemIndex else 0
-        position = c.currentPosition.coerceAtLeast(0L)
-        duration = c.duration.coerceAtLeast(0L)
-    }
+    DisposableEffect(controller, songs) {
+        if (controller == null) return@DisposableEffect onDispose {}
 
-    // Poll player state
-    LaunchedEffect(songs) {
-        while (true) {
-            val c = controllerProvider()
-            if (c != null) {
-                if (loadedForController !== c) {
-                    // Load playlist once per controller
-                    val items = songs.map { song ->
-                        MediaItem.Builder()
-                            .setMediaId(song.id)
-                            .setUri(song.audioUrl)
-                            .setMediaMetadata(
-                                MediaMetadata.Builder()
-                                    .setTitle(song.title)
-                                    .setArtist(song.artist)
-                                    .setArtworkUri(android.net.Uri.parse(song.coverUrl))
-                                    .build()
-                            )
-                            .build()
-                    }
-                    c.setMediaItems(items)
-                    c.prepare()
-                    c.playWhenReady = false
-                    c.repeatMode = Player.REPEAT_MODE_OFF
-                    c.shuffleModeEnabled = false
-                    loadedForController = c
-                }
-                sync(c)
-            }
-            delay(500)
+        // Load the playlist only if the service has none, so returning to the app
+        // or rotating the screen doesn't interrupt what is already playing.
+        if (controller.mediaItemCount == 0) {
+            controller.setMediaItems(songs.map { it.toMediaItem() })
+            controller.prepare()
         }
+
+        fun sync() {
+            isPlaying = controller.isPlaying
+            currentId = controller.currentMediaItem?.mediaId
+        }
+        val listener = object : Player.Listener {
+            override fun onEvents(player: Player, events: Player.Events) = sync()
+        }
+        controller.addListener(listener)
+        sync()
+        onDispose { controller.removeListener(listener) }
     }
 
-    val current = songs.getOrNull(currentIndex)
+    val current = remember(songs, currentId) { songs.find { it.id == currentId } }
 
     Column(
         modifier = Modifier
@@ -226,26 +209,22 @@ fun PlayerScreen(songs: List<top.aimusicbattle.radio.data.Song>, controllerProvi
                     Text("No track selected", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 }
 
-                val dur = if (duration > 0) duration else 1L
-                Slider(
-                    value = position.coerceAtMost(dur).toFloat(),
-                    onValueChange = { newPos -> controllerProvider()?.seekTo(newPos.toLong()) },
-                    valueRange = 0f..dur.toFloat(),
-                    modifier = Modifier.height(36.dp),
-                    colors = SliderDefaults.colors(thumbColor = Color(0xFFD946EF), activeTrackColor = Color(0xFFD946EF), inactiveTrackColor = Color(0xFF3A3F4B))
-                )
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(formatMs(position), color = Color(0xFF9CA3AF), fontSize = 12.sp)
-                    Text(formatMs(duration), color = Color(0xFF9CA3AF), fontSize = 12.sp)
-                }
+                PlaybackProgress(controller, isPlaying)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    IconButton(onClick = { controllerProvider()?.seekToPreviousMediaItem() }) {
+                    IconButton(onClick = { controller?.run { seekToPreviousMediaItem(); prepare() } }) {
                         Icon(Icons.Default.SkipPrevious, contentDescription = "Previous", tint = Color.White, modifier = Modifier.size(30.dp))
                     }
                     FilledIconButton(
                         onClick = {
-                            val c = controllerProvider() ?: return@FilledIconButton
-                            if (c.isPlaying) c.pause() else c.play()
+                            val c = controller ?: return@FilledIconButton
+                            if (c.isPlaying) {
+                                c.pause()
+                            } else {
+                                // play() alone does nothing after an error or at the end of the list.
+                                if (c.playbackState == Player.STATE_IDLE) c.prepare()
+                                if (c.playbackState == Player.STATE_ENDED) c.seekToDefaultPosition(0)
+                                c.play()
+                            }
                         },
                         colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color(0xFFD946EF)),
                         modifier = Modifier.size(56.dp)
@@ -257,7 +236,7 @@ fun PlayerScreen(songs: List<top.aimusicbattle.radio.data.Song>, controllerProvi
                             modifier = Modifier.size(32.dp)
                         )
                     }
-                    IconButton(onClick = { controllerProvider()?.seekToNextMediaItem() }) {
+                    IconButton(onClick = { controller?.run { seekToNextMediaItem(); prepare() } }) {
                         Icon(Icons.Default.SkipNext, contentDescription = "Next", tint = Color.White, modifier = Modifier.size(30.dp))
                     }
                 }
@@ -269,15 +248,21 @@ fun PlayerScreen(songs: List<top.aimusicbattle.radio.data.Song>, controllerProvi
         Spacer(Modifier.height(6.dp))
         LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             itemsIndexed(songs, key = { _, s -> s.id }) { index, song ->
-                val active = index == currentIndex
+                val active = song.id == currentId
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
                         .background(if (active) Color(0xFF2A1B3D) else Color(0xFF141821))
                         .clickable {
-                            val c = controllerProvider() ?: return@clickable
-                            c.seekToDefaultPosition(index)
+                            val c = controller ?: return@clickable
+                            // The service may still hold an older playlist than the one shown.
+                            if (index < c.mediaItemCount && c.getMediaItemAt(index).mediaId == song.id) {
+                                c.seekToDefaultPosition(index)
+                            } else {
+                                c.setMediaItems(songs.map { it.toMediaItem() }, index, 0L)
+                            }
+                            c.prepare()
                             c.play()
                         }
                         .padding(10.dp),
@@ -309,6 +294,69 @@ fun PlayerScreen(songs: List<top.aimusicbattle.radio.data.Song>, controllerProvi
         }
     }
 }
+
+/** Kept separate so the position ticks don't recompose the whole screen. */
+@Composable
+private fun PlaybackProgress(controller: MediaController?, isPlaying: Boolean) {
+    var position by remember { mutableStateOf(0L) }
+    var duration by remember { mutableStateOf(0L) }
+    var dragPosition by remember { mutableStateOf<Float?>(null) }
+
+    fun update() {
+        position = controller?.currentPosition?.coerceAtLeast(0L) ?: 0L
+        duration = controller?.duration?.coerceAtLeast(0L) ?: 0L
+    }
+
+    DisposableEffect(controller) {
+        val listener = object : Player.Listener {
+            override fun onEvents(player: Player, events: Player.Events) = update()
+        }
+        controller?.addListener(listener)
+        update()
+        onDispose { controller?.removeListener(listener) }
+    }
+
+    // Poll only while audio is actually playing.
+    LaunchedEffect(controller, isPlaying) {
+        while (isPlaying) {
+            update()
+            delay(500)
+        }
+    }
+
+    val max = duration.coerceAtLeast(1L).toFloat()
+    val shown = (dragPosition ?: position.toFloat()).coerceIn(0f, max)
+
+    Slider(
+        value = shown,
+        onValueChange = { dragPosition = it },
+        onValueChangeFinished = {
+            dragPosition?.let { controller?.seekTo(it.toLong()) }
+            dragPosition = null
+            update()
+        },
+        valueRange = 0f..max,
+        modifier = Modifier.height(36.dp),
+        colors = SliderDefaults.colors(thumbColor = Color(0xFFD946EF), activeTrackColor = Color(0xFFD946EF), inactiveTrackColor = Color(0xFF3A3F4B))
+    )
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(formatMs(shown.toLong()), color = Color(0xFF9CA3AF), fontSize = 12.sp)
+        Text(formatMs(duration), color = Color(0xFF9CA3AF), fontSize = 12.sp)
+    }
+}
+
+private fun Song.toMediaItem(): MediaItem =
+    MediaItem.Builder()
+        .setMediaId(id)
+        .setUri(audioUrl)
+        .setMediaMetadata(
+            MediaMetadata.Builder()
+                .setTitle(title)
+                .setArtist(artist)
+                .setArtworkUri(Uri.parse(coverUrl))
+                .build()
+        )
+        .build()
 
 fun formatMs(ms: Long): String {
     val total = (ms / 1000).coerceAtLeast(0)
