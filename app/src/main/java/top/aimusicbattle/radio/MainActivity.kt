@@ -203,7 +203,7 @@ fun PlayerScreen(songs: List<Song>, controller: MediaController?) {
             fontWeight = FontWeight.ExtraBold
         )
         Text(
-            text = "Most listened playlist • ${songs.size} tracks",
+            text = "All songs • ranked by plays • ${songs.size} tracks",
             color = Color(0xFFB8C0CC),
             fontSize = 13.sp,
             modifier = Modifier.padding(bottom = 12.dp)

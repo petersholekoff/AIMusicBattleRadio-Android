@@ -2,23 +2,34 @@ package top.aimusicbattle.radio.player
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import top.aimusicbattle.radio.MainActivity
+import top.aimusicbattle.radio.data.RadioApi
 
 class PlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val playTracker = PlayReportTracker()
 
     @OptIn(UnstableApi::class)
     override fun onCreate() {
         super.onCreate()
+        val api = RadioApi.create(applicationContext)
         val audioAttributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
@@ -32,13 +43,33 @@ class PlaybackService : MediaSessionService() {
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
 
-        // One broken track shouldn't stop the radio. Network errors are left alone
-        // so ExoPlayer can retry and the app can show a meaningful message.
         player.addListener(object : Player.Listener {
+            // One broken track shouldn't stop the radio. Network errors are left alone
+            // so ExoPlayer can retry and the app can show a meaningful message.
             override fun onPlayerError(error: PlaybackException) {
                 if (isTrackSpecificPlaybackError(error.errorCode) && player.hasNextMediaItem()) {
                     player.seekToNextMediaItem()
                     player.prepare()
+                }
+            }
+
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                playTracker.onMediaItemTransition(mediaItem?.mediaId)
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_ENDED) playTracker.onPlaybackEnded()
+            }
+
+            // Called after the specific callbacks above, including on media item transitions
+            // where isPlaying stays true, so every new track gets reported exactly once.
+            override fun onEvents(player: Player, events: Player.Events) {
+                val mediaId = player.currentMediaItem?.mediaId
+                if (playTracker.shouldReport(mediaId, player.isPlaying) && mediaId != null) {
+                    serviceScope.launch(Dispatchers.IO) {
+                        runCatching { api.reportPlay(mediaId) }
+                            .onFailure { Log.w(TAG, "Play report failed for $mediaId", it) }
+                    }
                 }
             }
         })
@@ -64,11 +95,16 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        serviceScope.cancel()
         mediaSession?.run {
             player.release()
             release()
         }
         mediaSession = null
         super.onDestroy()
+    }
+
+    private companion object {
+        const val TAG = "PlaybackService"
     }
 }

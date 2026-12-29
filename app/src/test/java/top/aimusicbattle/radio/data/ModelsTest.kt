@@ -59,4 +59,18 @@ class ModelsTest {
         val response = Gson().fromJson("""{"songs":[]}""", SongsResponse::class.java)
         assertTrue(response.songs!!.isEmpty())
     }
+
+    @Test
+    fun parsesTotalAndPlayResponse() {
+        val response = Gson().fromJson("""{"songs":[],"total":186}""", SongsResponse::class.java)
+        assertEquals(186, response.total)
+
+        val play = Gson().fromJson("""{"playCount":28,"counted":true}""", PlayResponse::class.java)
+        assertEquals(28, play.playCount)
+        assertEquals(true, play.counted)
+
+        val empty = Gson().fromJson("{}", PlayResponse::class.java)
+        assertNull(empty.playCount)
+        assertNull(empty.counted)
+    }
 }

@@ -1,0 +1,6 @@
+v1.2
+- The radio now plays ALL published songs, ranked by plays (most played first), not just the top 100.
+- Plays are reported to aimusicbattle.top when a track starts, so radio listening updates the platform play counter and chart.
+- Persistent anonymous visitor cookie keeps platform play dedupe accurate across app restarts.
+- Pause/resume and buffering are not counted twice; new tracks and replays after the end are counted.
+- 27 JVM unit tests (12 new for pagination and play reporting).

@@ -21,17 +21,18 @@ Kotlin + Jetpack Compose + Media3/ExoPlayer. No ads, no trackers, no Google Play
 
 ## Features
 
-- Plays the **Most listened** playlist (top 100 tracks) in order, with automatic next track.
+- Plays **every published song** on aimusicbattle.top, ordered by play count (most played first), with automatic next track.
 - Play/pause with a buffering indicator, previous/next, seek bar, and highlighted current track.
   The previous button restarts the current track when past 3 seconds, otherwise goes to the previous one.
 - Tap any track in the playlist to start it immediately.
+- **Plays count on the platform:** every time a track starts playing, the app posts to `POST /api/songs/{id}/play` with a persistent anonymous visitor cookie, so radio listening updates the site's play counter and ranking just like web plays (the server still dedupes repeat plays from the same visitor within 10 minutes).
 - Broken or unsupported tracks are skipped automatically; network problems show a friendly message with a dismiss option instead of failing silently.
 - Background playback with a Media3 `MediaSession` notification, lock-screen and headset controls. Pauses when headphones are unplugged or another app takes audio focus.
 - Cover art, titles, artists and play counts loaded from the site API (Retrofit + Gson + Coil).
 - Dark Material 3 theme matching aimusicbattle.top; monochrome (themed) launcher icon.
 - Null-safe API parsing: missing or partial fields never crash the app.
 - Small signed release APK (~3.9 MB) with R8 minification and resource shrinking.
-- 15 JVM unit tests, Android lint checks, CI and automated signed releases via GitHub Actions.
+- 27 JVM unit tests, Android lint checks, CI and automated signed releases via GitHub Actions.
 
 ## Download
 
@@ -60,7 +61,7 @@ No storage, location, contacts, camera or advertising permissions are requested.
 ```bash
 export ANDROID_HOME=/path/to/android-sdk
 ./gradlew assembleDebug          # debug APK
-./gradlew testDebugUnitTest      # 15 JVM unit tests
+./gradlew testDebugUnitTest      # 27 JVM unit tests
 ./gradlew lintDebug              # Android lint
 ./gradlew assembleRelease        # minified, signed release APK
 ```
@@ -100,13 +101,16 @@ app/src/main/java/top/aimusicbattle/radio/
 ├── MainActivity.kt             Compose UI, MediaController connection, player screen
 ├── data/
 │   ├── Models.kt               API models with null-safe accessors
-│   └── RadioApi.kt             Retrofit API (GET /api/songs)
+│   ├── RadioApi.kt             Retrofit API (GET /api/songs, POST /api/songs/{id}/play)
+│   ├── SongPagination.kt       loads every song page by page, ordered by plays
+│   └── PersistentCookieJar.kt  persists the platform's anonymous visitor cookie
 ├── player/
-│   ├── PlaybackService.kt      MediaSessionService + ExoPlayer setup
+│   ├── PlaybackService.kt      MediaSessionService + ExoPlayer + play reporting
+│   ├── PlayReportTracker.kt    once-per-play-session reporting rules
 │   └── PlaybackErrors.kt       error classification and friendly messages
 ├── ui/RadioViewModel.kt        playlist loading, retry and error mapping
 └── util/Format.kt              duration and play-count formatting
-app/src/test/java/...           15 JVM unit tests (models, formatting, errors, view model)
+app/src/test/java/...           27 JVM unit tests (pagination, play reporting, models, formatting, errors, view model)
 fastlane/metadata/android/      F-Droid / IzzyOnDroid metadata, icon, feature graphic, screenshots
 .github/workflows/              CI (tests, lint, debug APK) and signed release workflow
 docs/banner.png                 README / release banner
@@ -114,16 +118,17 @@ docs/banner.png                 README / release banner
 
 ## API
 
-- Playlist: `GET https://aimusicbattle.top/api/songs?sort=plays&limit=100`
+- Playlist (paged): `GET https://aimusicbattle.top/api/songs?sort=plays&limit=100&offset=0` → `{ songs, total }` (all songs, most played first)
+- Play report: `POST https://aimusicbattle.top/api/songs/{id}/play` → `{ playCount, counted }`
 - Audio stream: `GET https://aimusicbattle.top/api/songs/{id}/file`
 - Cover: `GET https://aimusicbattle.top/api/songs/{id}/cover?w=640`
 
-All requests use HTTPS; cleartext traffic is disabled in the manifest.
+All requests use HTTPS; cleartext traffic is disabled in the manifest. The platform's anonymous visitor cookie (`amb_vid`) is kept on-device so play deduplication works across app restarts.
 
 ## Privacy
 
 No ads, no analytics, no trackers, no third-party SDKs, no account. The app only talks to `aimusicbattle.top` to load the
-playlist, artwork and audio. See [PRIVACY.md](PRIVACY.md).
+playlist, artwork and audio and to report play starts. See [PRIVACY.md](PRIVACY.md).
 
 ## Changelog
 

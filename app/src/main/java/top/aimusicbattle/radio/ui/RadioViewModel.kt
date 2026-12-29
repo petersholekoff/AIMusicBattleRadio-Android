@@ -1,6 +1,7 @@
 package top.aimusicbattle.radio.ui
 
-import androidx.lifecycle.ViewModel
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.gson.JsonParseException
 import kotlinx.coroutines.CancellationException
@@ -11,6 +12,7 @@ import kotlinx.coroutines.launch
 import retrofit2.HttpException
 import top.aimusicbattle.radio.data.RadioApi
 import top.aimusicbattle.radio.data.Song
+import top.aimusicbattle.radio.data.loadAllSongs
 import java.io.IOException
 
 sealed class UiState {
@@ -19,8 +21,8 @@ sealed class UiState {
     data class Error(val message: String) : UiState()
 }
 
-class RadioViewModel : ViewModel() {
-    private val api = RadioApi.create()
+class RadioViewModel(application: Application) : AndroidViewModel(application) {
+    private val api = RadioApi.create(application)
     private val _state = MutableStateFlow<UiState>(UiState.Loading)
     val state: StateFlow<UiState> = _state
     private var loadJob: Job? = null
@@ -33,8 +35,9 @@ class RadioViewModel : ViewModel() {
         _state.value = UiState.Loading
         loadJob = viewModelScope.launch {
             try {
-                val songs = (api.getSongs(sort = "plays", limit = 100).songs ?: emptyList())
-                    .filter { !it.id.isNullOrBlank() }
+                val songs = loadAllSongs { limit, offset ->
+                    api.getSongs(sort = "plays", limit = limit, offset = offset)
+                }
                 if (songs.isEmpty()) {
                     _state.value = UiState.Error("The radio playlist is empty right now.")
                 } else {
@@ -47,6 +50,7 @@ class RadioViewModel : ViewModel() {
             }
         }
     }
+
 }
 
 internal fun friendlyLoadError(error: Exception): String = when (error) {

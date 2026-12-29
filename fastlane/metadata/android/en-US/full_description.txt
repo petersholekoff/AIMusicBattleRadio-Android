@@ -1,7 +1,8 @@
 <p><b>AIMusicBattle Radio</b> is a minimal, ad-free online radio player for <a href="https://aimusicbattle.top/">aimusicbattle.top</a>.</p>
 <p>Features:</p>
 <ul>
-<li>Plays the "Most listened" playlist (top 100 tracks) in order, with automatic next track.</li>
+<li>Plays every published song on aimusicbattle.top, ranked by plays (most played first), with automatic next track.</li>
+<li>Plays started in the app are counted on the platform, so radio listening moves songs up the chart.</li>
 <li>Play/pause with a buffering indicator, previous/next (previous restarts the current track when past 3 seconds), seek bar, and tap any track to play it.</li>
 <li>Broken or unavailable tracks are skipped automatically; network problems show a clear message with a retry option instead of failing silently.</li>
 <li>Background playback with a media notification, lock-screen and headset controls. Pauses when headphones are unplugged or another app takes audio focus.</li>

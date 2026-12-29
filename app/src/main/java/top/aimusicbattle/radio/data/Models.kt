@@ -1,6 +1,9 @@
 package top.aimusicbattle.radio.data
 
-data class SongsResponse(val songs: List<Song>? = null)
+data class SongsResponse(
+    val songs: List<Song>? = null,
+    val total: Int? = null
+)
 
 /**
  * Fields are nullable because Gson bypasses Kotlin constructors and can leave
@@ -23,4 +26,10 @@ data class Song(
 data class Owner(
     val id: String? = null,
     val name: String? = null
+)
+
+/** Response of POST /api/songs/{id}/play. */
+data class PlayResponse(
+    val playCount: Int? = null,
+    val counted: Boolean? = null
 )
